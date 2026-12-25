@@ -1,0 +1,8 @@
+{
+  "name": "linux-mint-practice",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A practice Linux desktop in the browser for people moving from Windows to Linux Mint",
+  "scripts": { "test": "node test/shell.test.mjs", "dev": "node test/serve.mjs" }
+}
