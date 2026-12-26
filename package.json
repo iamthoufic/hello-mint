@@ -1,8 +1,10 @@
 {
-  "name": "linux-mint-practice",
+  "name": "hello-mint",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
+  "engines": { "node": ">=20.11" },
   "description": "A practice Linux desktop in the browser for people moving from Windows to Linux Mint",
   "scripts": { "test": "node test/shell.test.mjs", "dev": "node test/serve.mjs" }
 }
