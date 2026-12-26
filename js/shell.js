@@ -1,5 +1,5 @@
 // A bash-style shell: lexer, parser, expansion and execution.
-import { HOME, join, FsError } from './vfs.js';
+import { HOME, who, join, FsError } from './vfs.js';
 
 export class Interrupt extends Error {}
 export class Incomplete extends Error {}
@@ -302,9 +302,9 @@ export function arith(src, sh) {
 export class Shell {
   constructor(sys, term = null) {
     this.sys = sys; this.fs = sys.fs; this.term = term;
-    this.cwd = HOME; this.user = 'mint'; this.code = 0;
+    this.cwd = HOME; this.user = who.user; this.code = 0;
     this.args = []; this.name = 'bash';
-    this.vars = { HOME, USER: 'mint', LOGNAME: 'mint', SHELL: '/bin/bash', PWD: HOME, LANG: 'en_US.UTF-8', TERM: 'xterm-256color', DESKTOP_SESSION: 'cinnamon', XDG_CURRENT_DESKTOP: 'X-Cinnamon', XDG_SESSION_TYPE: 'wayland', PATH: '/usr/local/bin:/usr/bin:/usr/sbin', HOSTNAME: 'practice' };
+    this.vars = { HOME, USER: who.user, LOGNAME: who.user, SHELL: '/bin/bash', PWD: HOME, LANG: 'en_US.UTF-8', TERM: 'xterm-256color', DESKTOP_SESSION: 'cinnamon', XDG_CURRENT_DESKTOP: 'X-Cinnamon', XDG_SESSION_TYPE: who.session, PATH: '/usr/local/bin:/usr/bin:/usr/sbin', HOSTNAME: who.host };
     this.exported = new Set(Object.keys(this.vars));
     this.aliases = { ls: 'ls --color=auto', grep: 'grep --color=auto' };
     this.funcs = {}; this.jobs = []; this.history = []; this.depth = 0; this.ticks = 0;
@@ -339,7 +339,7 @@ export class Shell {
   }
   setVar(n, v) { this.vars[n] = v; }
   path(p) { return join(this.cwd, p); }
-  short(p = this.cwd) { return p === HOME ? '~' : p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p; }
+  short(p = this.cwd) { if (this.user === 'root') return p === '/root' ? '~' : p.startsWith('/root/') ? '~' + p.slice(5) : p; return p === HOME ? '~' : p.startsWith(HOME + '/') ? '~' + p.slice(HOME.length) : p; }
 
   // Run source text. Returns the exit status.
   async run(src, { out, err, stdin, quiet } = {}) {
@@ -571,7 +571,7 @@ export class Shell {
       parts.forEach((x, i) => { if (i) push(); cur += x.replace(/\\/g, '\\\\'); });
     };
     let i = 0;
-    if (!heredoc && raw[0] === '~') { const m = /^~(root|mint)?(?=\/|$)/.exec(raw); if (m) { cur = m[1] === 'root' || (!m[1] && this.user === 'root') ? '/root' : m[1] ? HOME : this.getVar('HOME') ?? HOME; i = m[0].length; } }
+    if (!heredoc && raw[0] === '~') { const m = /^~([a-z_][\w-]*)?(?=\/|$)/.exec(raw); if (m && (!m[1] || m[1] === 'root' || m[1] === who.user)) { cur = m[1] === 'root' || (!m[1] && this.user === 'root') ? '/root' : m[1] ? HOME : this.getVar('HOME') ?? HOME; i = m[0].length; } }
     const dollar = async q => { // at raw[i] === '$'
       const nx = raw[i + 1];
       if (nx === '(') {

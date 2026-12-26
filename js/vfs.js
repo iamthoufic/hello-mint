@@ -1,5 +1,11 @@
 // In-memory Unix filesystem with permissions, symlinks and localStorage persistence.
-export const HOME = '/home/mint';
+export let HOME = '/home/mint';
+// Who is logged in, and on what machine. Changed by setWho when a session starts.
+export const who = { user: 'mint', full: 'Mint User', host: 'practice', live: false, tz: null, session: 'x11', parts: [{ n: 'sda1', size: 0.5, fs: 'vfat', mount: '/boot/efi' }, { n: 'sda2', size: 109.3, fs: 'ext4', mount: '/' }] };
+export function setWho(o) { Object.assign(who, o); HOME = '/home/' + who.user; }
+export const rootPart = () => who.parts.find(p => p.mount === '/') || who.parts.at(-1);
+// A Date whose local getters read as the chosen time zone.
+export const zoned = (d = new Date()) => { if (!who.tz) return d; try { return new Date(d.toLocaleString('en-US', { timeZone: who.tz })); } catch { return d; } };
 const KEY = 'sprig.fs.v1';
 
 export class FsError extends Error {}
@@ -42,6 +48,8 @@ export class VFS {
     try { this.storage.setItem(KEY, JSON.stringify(this.root)); this.full = false; return true; }
     catch { this.full = true; return false; }
   }
+  // Switch disks: null is the live session, which forgets everything.
+  use(storage) { clearTimeout(this._q); this._q = null; this.storage = storage; let v = null; try { v = storage && JSON.parse(storage.getItem(KEY)); } catch { /* start fresh */ } this.root = v?.t === 'd' ? v : seed(); this.full = false; }
   reset() { this.root = seed(); this.changed(); }
   snapshot() { return JSON.stringify(this.root); }
   restore(s) { this.root = JSON.parse(s); this.changed(); }
@@ -73,7 +81,7 @@ export class VFS {
   exists(p) { return !!this.get(p); }
   isDir(p) { return this.get(p)?.t === 'd'; }
   isFile(p) { return this.get(p)?.t === 'f'; }
-  read(path, user = 'mint') {
+  read(path, user = who.user) {
     const { node } = this.resolve(path, { user });
     if (node.t === 'd') throw new FsError('Is a directory');
     if (!this.can(node, user, 4)) throw new FsError('Permission denied');
@@ -85,7 +93,7 @@ export class VFS {
     if (node.t !== 'd') throw new FsError('Not a directory');
     return node;
   }
-  write(path, data, user = 'mint', { append = false, mode } = {}) {
+  write(path, data, user = who.user, { append = false, mode } = {}) {
     let node = null, real = path;
     try { ({ node, path: real } = this.resolve(path, { user })); }
     catch (e) { if (e.message !== 'No such file or directory') throw e; }
@@ -104,7 +112,7 @@ export class VFS {
     }
     this.changed();
   }
-  mkdir(path, user = 'mint', parents = false) {
+  mkdir(path, user = who.user, parents = false) {
     if (this.get(path)) {
       if (parents && this.isDir(path)) return;
       throw new FsError('File exists');
@@ -116,14 +124,14 @@ export class VFS {
     p.mt = now();
     this.changed();
   }
-  symlink(target, path, user = 'mint') {
+  symlink(target, path, user = who.user) {
     const p = this.parent(path, user);
     if (Object.hasOwn(p.c, basename(path))) throw new FsError('File exists');
     if (!this.can(p, user, 2)) throw new FsError('Permission denied');
     p.c[basename(path)] = { t: 'l', to: target, m: 0o777, o: user, mt: now() };
     this.changed();
   }
-  remove(path, user = 'mint') {
+  remove(path, user = who.user) {
     const p = this.parent(path, user);
     if (!Object.hasOwn(p.c, basename(path))) throw new FsError('No such file or directory');
     if (!this.can(p, user, 2)) throw new FsError('Permission denied');
@@ -132,7 +140,7 @@ export class VFS {
     p.mt = now();
     this.changed();
   }
-  copy(from, to, user = 'mint', preserve = false) {
+  copy(from, to, user = who.user, preserve = false) {
     const src = this.resolve(from, { user }).node;
     if (!this.can(src, user, 4)) throw new FsError('Permission denied');
     if (normalize(to) === normalize(from)) throw new FsError('are the same file');
@@ -146,7 +154,7 @@ export class VFS {
     if (old?.t === 'd' && clone.t === 'd') merge(old, clone); else p.c[basename(to)] = clone;
     this.changed();
   }
-  move(from, to, user = 'mint') {
+  move(from, to, user = who.user) {
     const a = this.parent(from, user), n = basename(from);
     if (!Object.hasOwn(a.c, n)) throw new FsError('No such file or directory');
     if (normalize(from) === normalize(to)) throw new FsError('are the same file');
@@ -158,7 +166,7 @@ export class VFS {
     b.c[basename(to)] = node;
     this.changed();
   }
-  list(path, user = 'mint') {
+  list(path, user = who.user) {
     const { node } = this.resolve(path, { user });
     if (node.t !== 'd') throw new FsError('Not a directory');
     if (!this.can(node, user, 4)) throw new FsError('Permission denied');
@@ -192,7 +200,9 @@ function generated(k) {
   }[k]();
 }
 
-function seed() {
+export const newDisk = w => JSON.stringify(seed(w));
+function seed(w = who) {
+  const U = w.user, dev = (w.parts.find(p => p.mount === '/') || { n: 'sda2' }).n;
   const root = dir();
   const mk = (p, n) => {
     const s = p.split('/').filter(Boolean), last = s.pop();
@@ -206,9 +216,9 @@ function seed() {
   root.c.root.m = 0o700;
   root.c.bin = { t: 'l', to: 'usr/bin', m: 0o777, o: 'root', mt: now() };
   root.c.sbin = { t: 'l', to: 'usr/sbin', m: 0o777, o: 'root', mt: now() };
-  mk('home/mint', dir('mint', 0o750));
-  const h = (p, d, m) => mk('home/mint/' + p, file(d, 'mint', m));
-  for (const d of 'Desktop Documents Downloads Music Pictures Public Templates Videos .config .local/share/Trash'.split(' ')) mk('home/mint/' + d, dir('mint'));
+  mk('home/' + U, dir(U, 0o750));
+  const h = (p, d, m) => mk(`home/${U}/` + p, file(d, U, m));
+  for (const d of 'Desktop Documents Downloads Music Pictures Public Templates Videos .config .local/share/Trash'.split(' ')) mk(`home/${U}/` + d, dir(U));
   h('Documents/welcome.txt', `Hello, and welcome.
 
 This is your Home folder. On Windows it would be C:\\Users\\you.
@@ -227,19 +237,19 @@ Three things to try:
   h('.bashrc', '# ~/.bashrc: runs every time a terminal opens\nalias ll=\'ls -alF\'\nalias la=\'ls -A\'\nalias l=\'ls -CF\'\n');
   h('.profile', '# ~/.profile\nexport PATH="$HOME/bin:$PATH"\n');
   mk('etc/os-release', file('NAME="Practice Desktop"\nVERSION="1.0"\nID=practice\nID_LIKE="linuxmint ubuntu debian"\nPRETTY_NAME="Practice Desktop 1.0 for Linux Mint"\nHOME_URL="https://linuxmint.com/"\n'));
-  mk('etc/hostname', file('practice\n'));
-  mk('etc/hosts', file('127.0.0.1\tlocalhost\n127.0.1.1\tpractice\n'));
-  mk('etc/fstab', file('# <file system> <mount point> <type> <options> <dump> <pass>\n/dev/sda2  /          ext4  errors=remount-ro  0 1\n/dev/sda1  /boot/efi  vfat  umask=0077         0 1\n'));
-  mk('etc/passwd', file('root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nmint:x:1000:1000:Mint User:/home/mint:/bin/bash\n'));
-  mk('etc/group', file('root:x:0:\nadm:x:4:mint\nsudo:x:27:mint\nmint:x:1000:\n'));
-  mk('etc/shadow', file('root:*:20000:0:99999:7:::\nmint:*:20000:0:99999:7:::\n', 'root', 0o640));
+  mk('etc/hostname', file(w.host + '\n'));
+  mk('etc/hosts', file('127.0.0.1\tlocalhost\n127.0.1.1\t' + w.host + '\n'));
+  mk('etc/fstab', file('# <file system> <mount point> <type> <options> <dump> <pass>\n/dev/' + dev + '  /          ext4  errors=remount-ro  0 1\n/dev/sda1  /boot/efi  vfat  umask=0077         0 1\n' + (w.swap ? '/swapfile  none       swap  sw                 0 0\n' : '')));
+  mk('etc/passwd', file('root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\n' + `${U}:x:1000:1000:${(w.full || U).replace(/[:\n]/g, ' ')}:/home/${U}:/bin/bash\n`));
+  mk('etc/group', file('root:x:0:\nadm:x:4:' + U + '\nsudo:x:27:' + U + '\n' + U + ':x:1000:\n'));
+  mk('etc/shadow', file('root:*:20000:0:99999:7:::\n' + U + ':*:20000:0:99999:7:::\n', 'root', 0o640));
   mk('etc/resolv.conf', file('nameserver 127.0.0.53\n'));
   mk('etc/apt/sources.list.d/official-package-repositories.list', file('# Practice copy. A real Mint install lists its mirrors here.\n'));
   mk('var/log/syslog', file('systemd[1]: Started Network Manager.\nsystemd[1]: Reached target Graphical Interface.\nkernel: practice kernel ready\n'));
   mk('proc/cpuinfo', file('processor\t: 0\nmodel name\t: Browser Virtual CPU\ncpu cores\t: 4\n'));
   mk('proc/version', file('Linux version 7.0.0-practice (browser)\n'));
   for (const g of ['uptime', 'meminfo', 'loadavg']) mk('proc/' + g, { ...file(''), gen: g, m: 0o444 });
-  for (const g of ['null', 'zero', 'tty', 'sda', 'sda1', 'sda2']) mk('dev/' + g, { ...file('', 'root', g.startsWith('s') ? 0o660 : 0o666), dev: 1 });
+  for (const g of ['null', 'zero', 'tty', 'sda', ...w.parts.map(p => p.n)]) mk('dev/' + g, { ...file('', 'root', g.startsWith('s') ? 0o660 : 0o666), dev: 1 });
   mk('dev/urandom', { ...file('', 'root', 0o666), dev: 1, gen: 'random' });
   return root;
 }

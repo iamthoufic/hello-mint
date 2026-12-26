@@ -8,10 +8,12 @@ A Linux Mint style desktop that runs in your browser, made for people moving fro
 
 - **Full screen: Linux.** The terminal takes Linux commands and the desktop uses Linux shortcuts.
 - **After Esc: Windows.** The terminal takes Windows commands and shows what each one is called on Linux.
+- **The whole start-up.** Firmware, GRUB boot menu, live USB session, installer, disk unlock, login screen and recovery mode.
+- **An installer that matters.** The name, computer name, password, time zone and partitions you pick are used everywhere, including `sudo`, `lsblk` and `passwd`.
 - **A guide** with short tasks that tick themselves off as you do them.
 - **Apps** including Files, Terminal, Text Editor and System Settings.
 
-Everything is simulated in the page. Nothing touches your real computer, and your practice files are saved only in your browser.
+Everything is simulated in the page. Nothing touches your real computer, and your practice files are saved only in your browser. Make up a password for practice; never use a real one.
 
 Full screen shortcuts work best in Chrome or Edge.
 

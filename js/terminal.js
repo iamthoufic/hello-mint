@@ -1,5 +1,6 @@
 // Terminal emulator: ANSI output, line editing, history, completion and full-screen programs.
 import { h } from './wm.js';
+import { HOME, who } from './vfs.js';
 import { Shell, Interrupt, Incomplete } from './shell.js';
 import { translate, toWinPath, winNames, toLinuxPath } from './wincmd.js';
 import { columns } from './commands.js';
@@ -12,8 +13,8 @@ function paint(s, st) { // st persists across lines
   } return o;
 }
 export class Terminal {
-  constructor(desk, { cwd, onExit } = {}) {
-    this.desk = desk; this.onExit = onExit; this.sh = new Shell(desk.sys, this); if (cwd && desk.fs.isDir(cwd)) this.sh.cwd = cwd; try { this.sh.history = JSON.parse(localStorage.getItem('sprig.hist')) || []; } catch { this.sh.history = []; }
+  constructor(desk, { cwd, onExit, rescue } = {}) {
+    this.desk = desk; this.onExit = onExit; this.sh = new Shell(desk.sys, this); this.rescue = rescue; if (rescue) { this.sh.user = 'root'; this.sh.cwd = '/root'; } if (cwd && desk.fs.isDir(cwd)) this.sh.cwd = cwd; try { this.sh.history = desk.live ? [] : JSON.parse(localStorage.getItem('sprig.hist')) || []; } catch { this.sh.history = []; }
     this.out = h('div', { class: 'tout' }); this.live = h('span'); this.edit = h('span', { class: 'tedit' }); this.row = h('div', { class: 'trow' }, this.live, this.edit); this.scr = h('div', { class: 'tscr', hidden: true });
     this.ta = h('textarea', { class: 'tin', autocapitalize: 'off', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', 'aria-label': 'Terminal input' }); this.probe = h('span', { class: 'tprobe' }, 'M'.repeat(50)); this.el = h('div', { class: 'term' }, this.out, this.row, this.scr, this.ta, this.probe);
     this.cur = ''; this.st = {}; this.buf = ''; this.pos = 0; this.hi = null; this.more = ''; this.mode = 'busy'; this.cont = '';
@@ -21,7 +22,7 @@ export class Terminal {
     this.el.addEventListener('mouseup', () => { if (!String(getSelection())) this.focus(); }); this.el.addEventListener('contextmenu', e => { e.preventDefault(); desk.menu(e.clientX, e.clientY, [['Copy', () => this.copy()], ['Paste', async () => this.paste(await navigator.clipboard.readText().catch(() => ''))], null, ['Clear', () => { this.clear(); }], ['New window', () => desk.open('terminal')]]); }); this.el.addEventListener('wheel', e => { if (this.kq) { e.preventDefault(); this.feed(e.deltaY > 0 ? 'ArrowDown' : 'ArrowUp'); } }, { passive: false });
     this.start();
   }
-  async start() { await this.sh.init(); this.win = !this.desk.linux; this.write(this.win ? '\x1b[2mWindows mode. Type Windows commands and see what each one is called on Linux.\nPress F11 for full screen to use the real Linux commands. Type help for a list.\x1b[0m\n\n' : '\x1b[2mType help to get started, or man followed by any command.\x1b[0m\n\n'); this.ready(); }
+  async start() { await this.sh.init(); this.win = !this.rescue && !this.desk.linux; this.write(this.rescue ? '\x1b[2mYou are root on the installed system. Type exit to go back to the menu.\x1b[0m\n\n' : this.win ? '\x1b[2mWindows mode. Type Windows commands and see what each one is called on Linux.\nPress F11 for full screen to use the real Linux commands. Type help for a list.\x1b[0m\n\n' : '\x1b[2mType help to get started, or man followed by any command.\x1b[0m\n\n'); this.ready(); }
   setMode(linux) { if (this.win === !linux) return; this.win = !linux; const s = linux ? '\x1b[32mLinux commands are on.\x1b[0m' : '\x1b[33mWindows commands are on.\x1b[0m Press F11 for Linux.'; if (this.mode === 'prompt') { this.live.innerHTML = ''; this.cur = ''; this.more = ''; this.write(s + '\n'); this.buf = ''; this.pos = 0; this.ready(); } }
   focus() { this.ta.focus({ preventScroll: true }); }
   get cols() { return Math.max(20, Math.floor((this.el.clientWidth - 24) / (this.probe.offsetWidth / 50 || 8))); } get rows() { return Math.max(6, Math.floor((this.el.clientHeight - 12) / (this.probe.offsetHeight || 18))); }
@@ -31,9 +32,9 @@ export class Terminal {
     const keep = L.slice(-3000); for (const l of keep) { const d = document.createElement('div'); d.innerHTML = paint(fix(l), this.st) || '\u200b'; f.append(d); } if (keep.length) this.out.append(f); while (this.out.childElementCount > 3000) this.out.firstChild.remove(); this.cur = end; this.live.innerHTML = paint(/\r$/.test(end) ? '' : fix(end), { ...this.st }); this.bottom();
   }
   bottom() { this.el.scrollTop = this.el.scrollHeight; }
-  prompt() { if (this.win) return toWinPath(this.sh.cwd) + '>'; if (this.more) return '> '; const r = this.sh.user === 'root'; return r ? `\x1b[1;31mroot@practice\x1b[0m:\x1b[1;34m${this.sh.short()}\x1b[0m# ` : `\x1b[1;32mmint@practice\x1b[0m:\x1b[1;34m${this.sh.short()}\x1b[0m$ `; }
+  prompt() { if (this.win) return toWinPath(this.sh.cwd) + '>'; if (this.more) return '> '; const r = this.sh.user === 'root'; return r ? `\x1b[1;31mroot@${who.host}\x1b[0m:\x1b[1;34m${this.sh.short()}\x1b[0m# ` : `\x1b[1;32m${who.user}@${who.host}\x1b[0m:\x1b[1;34m${this.sh.short()}\x1b[0m$ `; }
   ready() { for (const j of this.sh.jobs.filter(x => x.notify)) { this.write(`[${j.id}]+  ${j.state.padEnd(22)} ${j.cmd}\n`); this.sh.jobs.splice(this.sh.jobs.indexOf(j), 1); } if (this.cur) this.write('\n'); this.mode = 'prompt'; this.write(this.prompt()); this.show(); }
-  show() { if (this.mode === 'busy') { this.edit.innerHTML = ''; return; } if (this.search != null) { this.edit.textContent = ` (reverse search) '${this.search}': ${this.buf}`; return; } const b = this.silent ? '' : this.buf, p = this.silent ? 0 : this.pos; this.edit.innerHTML = `${E(b.slice(0, p))}<b class="caret">${E(b[p] === '\n' ? ' \n' : b[p] || ' ')}</b>${E(b.slice(p + 1))}`; this.bottom(); }
+  show() { if (this.mode === 'busy') { this.edit.innerHTML = ''; return; } if (this.search != null) { this.edit.textContent = ` (reverse search) '${this.search}': ${this.buf}`; return; } const b = this.silent === '*' ? '*'.repeat(this.buf.length) : this.silent ? '' : this.buf, p = this.silent === true ? 0 : this.pos; this.edit.innerHTML = `${E(b.slice(0, p))}<b class="caret">${E(b[p] === '\n' ? ' \n' : b[p] || ' ')}</b>${E(b.slice(p + 1))}`; this.bottom(); }
   text(t) { if (this.kq) { this.feed(t.length > 1 ? 'Paste:' + t : t === '\n' ? 'Enter' : t); return; } if (this.mode === 'busy') return; if (this.search != null) { this.search += t; this.find(); return; } this.buf = this.buf.slice(0, this.pos) + t + this.buf.slice(this.pos); this.pos += t.length; this.show(); }
   async paste(t) { t = t.replace(/\r/g, ''); if (!t) return; if (this.kq) return this.feed('Paste:' + t); if (this.mode === 'busy') return; const n = t.replace(/\n+$/, ''); this.text(n); if (t !== n && !n.includes('\n')) this.enter(); }
   copy() { const s = String(getSelection()); if (s) navigator.clipboard?.writeText(s).catch(() => {}); this.focus(); }
@@ -56,7 +57,7 @@ export class Terminal {
   }
   tab() { let r; const L = this.buf.slice(0, this.pos), R = this.buf.slice(this.pos); if (this.win) { const m = /[^\s"]*$/.exec(L)[0], first = m === L; if (first) { const f = winNames.filter(n => n.startsWith(m.toLowerCase())); r = f.length === 1 ? { line: f[0] + ' ', options: [] } : { line: L, options: f }; } else { const q = this.sh.complete('ls ' + toLinuxPath(m)); r = { line: L.slice(0, L.length - m.length) + q.line.slice(3).replace(/\\(.)/g, '$1').replace(/\//g, '\\'), options: q.options }; } } else r = this.sh.complete(L); if (r.options.length && this.lastTab === this.buf) { const p = this.cur; this.write(this.buf + '\n' + columns(r.options.slice(0, 200), this.cols)); this.cur = ''; this.write(p); } this.lastTab = this.buf; this.buf = r.line + R; this.pos = r.line.length; this.show(); }
   find(next) { const H = this.sh.history; let i = next ? (this.si ?? H.length) - 1 : H.length - 1; for (; i >= 0; i--) if (this.search && H[i].includes(this.search)) break; if (i >= 0) { this.si = i; this.buf = H[i]; } this.show(); }
-  finish(v) { const r = this.reader, quiet = this.silent; this.reader = null; this.silent = false; this.write((quiet ? '' : this.buf) + (v === null ? '' : '\n')); this.buf = ''; this.pos = 0; this.mode = 'busy'; this.show(); r(v); }
+  finish(v) { const r = this.reader, quiet = this.silent; this.reader = null; this.silent = false; this.write((quiet === '*' ? '*'.repeat(this.buf.length) : quiet ? '' : this.buf) + (v === null ? '' : '\n')); this.buf = ''; this.pos = 0; this.mode = 'busy'; this.show(); r(v); }
   enter() { if (this.reader) return this.finish(this.buf); const l = this.buf; this.buf = ''; this.pos = 0; this.hi = null; this.search = null; this.mode = 'busy'; this.show(); const c = this.cur + l; this.cur = ''; this.write(c + '\n'); this.exec(l); }
   async exec(l) {
     this.focus(); const S = this.sh;
@@ -71,8 +72,8 @@ export class Terminal {
     const r = translate(l); if (r.exit) return this.exit(true); if (r.text) return this.write(r.text); if (r.unknown) { const n = r.unknown; this.write(`'${n}' is not recognized as an internal or external command,\noperable program or batch file.\n`); if (this.sh.sys.find(n) || this.sh.sys.owner(n)) this.write(`\x1b[33m${n} is a Linux command. Press F11 for full screen, then try it again.\x1b[0m\n`); return; } if (!r.linux) return;
     if (r.linux !== l.trim()) this.write(`\x1b[32mOn Linux:\x1b[0m \x1b[1m${r.linux}\x1b[0m\n`); try { await this.sh.run(r.linux); this.desk.event('wincmd', r.linux); } catch (e) { if (!(e instanceof Interrupt)) this.write(`${e.message}\n`); }
   }
-  saveHistory() { try { localStorage.setItem('sprig.hist', JSON.stringify(this.sh.history.slice(-300))); } catch { /* storage blocked */ } }
-  exit(force) { if (this.sh.rootStack && !force) { this.sh.rootStack--; this.sh.user = 'mint'; if (!this.sh.fs.can(this.sh.fs.get(this.sh.cwd) || { m: 0 }, 'mint', 1)) this.sh.cwd = '/home/mint'; if (this.mode === 'prompt') { this.write('exit\n'); this.ready(); } return; } this.closed = true; this.onExit?.(); }
+  saveHistory() { if (this.desk.live) return; try { localStorage.setItem('sprig.hist', JSON.stringify(this.sh.history.slice(-300))); } catch { /* storage blocked */ } }
+  exit(force) { if (this.sh.rootStack && !force) { this.sh.rootStack--; this.sh.user = who.user; if (!this.sh.fs.can(this.sh.fs.get(this.sh.cwd) || { m: 0 }, who.user, 1)) this.sh.cwd = HOME; if (this.mode === 'prompt') { this.write('exit\n'); this.ready(); } return; } this.closed = true; this.onExit?.(); }
   dispose() { this.closed = true; this.sh.interrupt(); this.sh.jobs.forEach(j => j.sh.interrupt()); this.kq?.(null); }
   readLine({ prompt = '', silent = false } = {}) { this.sh.check(); if (prompt) this.write(prompt); this.silent = silent; this.buf = ''; this.pos = 0; this.mode = 'read'; return new Promise((ok, no) => { const hk = () => { this.reader = null; this.silent = false; this.buf = ''; this.pos = 0; this.mode = 'busy'; this.show(); no(new Interrupt()); }; this.sh.ctl.hooks.add(hk); this.reader = v => { this.sh.ctl.hooks.delete(hk); ok(v); }; this.show(); }); }
   feed(k) { const q = this.kq; if (q === true) this.pending.push(k); else q?.(k); }

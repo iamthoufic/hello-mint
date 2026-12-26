@@ -1,4 +1,4 @@
-import { VFS } from '../js/vfs.js';
+import { VFS, setWho, newDisk } from '../js/vfs.js';
 import { System } from '../js/system.js';
 import { Shell, Stdin } from '../js/shell.js';
 import { translate, toWinPath } from '../js/wincmd.js';
@@ -26,4 +26,17 @@ for (const x of T) await t(...x);
 const w = (l, e) => { const r = translate(l).linux ?? JSON.stringify(translate(l)); r === e ? pass++ : bad.push(`win ${l}\n   want ${e}\n   got  ${r}`); };
 w('dir', 'ls -l'); w('dir /a C:\\Users\\mint\\Documents', 'ls -la /home/mint/Documents'); w('cd ..', 'cd ..'); w('cd..', 'cd ..'); w('cd C:\\', 'cd /'); w('copy a.txt "b c.txt"', "cp a.txt 'b c.txt'"); w('type Documents\\todo.md', 'cat Documents/todo.md'); w('echo hi there > x.txt', "echo 'hi there' > x.txt"); w('ping -n 2 example.com', 'ping -c 2 example.com'); w('taskkill /IM xed.exe /F', 'pkill xed'); w('findstr /i error a.log', 'grep -i error a.log'); w('winget install vlc', 'sudo apt install vlc'); w('ls', '{"unknown":"ls"}'); w('Get-ChildItem', 'ls -l'); w('ipconfig /all', 'ip addr');
 if (toWinPath('/home/mint/a') !== 'C:\\Users\\mint\\a') bad.push('toWinPath');
+// The account picked in the installer has to reach every command.
+{
+  const eq = (n, a, b) => { JSON.stringify(a) === JSON.stringify(b) ? pass++ : bad.push(`${n}\n   want ${JSON.stringify(b)}\n   got  ${JSON.stringify(a)}`); };
+  const cfg = { user: 'asha', full: 'Asha K', host: 'leafbox', swap: true, parts: [{ n: 'sda1', size: .5, fs: 'vfat', mount: '/boot/efi' }, { n: 'sda2', size: 60, fs: 'ntfs', mount: '' }, { n: 'sda3', size: 49.3, fs: 'ext4', mount: '/' }] }, M = new Map([['sprig.fs.v1', newDisk(cfg)]]), store = { getItem: k => M.get(k) ?? null, setItem: (k, v) => M.set(k, v), removeItem: k => M.delete(k) };
+  setWho({ ...cfg, live: false }); const sys = new System(new VFS(store), store), sh = new Shell(sys); await sh.init();
+  await t('whoami; hostname; pwd; echo ~asha; ls /home', 'asha\nleafbox\n/home/asha\n/home/asha\nasha', sh); await t('touch Desktop/a && stat -c %U Desktop/a', 'asha', sh); await t('lsblk | grep sda3; grep -c swapfile /etc/fstab', /└─sda3 +49\.3G part \/\n1$/, sh); await t('df | grep -c /dev/sda3', '1', sh); await t('passwd', /terminal is required/, sh);
+  w('cd C:\\Users\\asha\\Documents', 'cd /home/asha/Documents');
+  let pw = 'leaf', asks = []; sys.hooks.pw = { locked: () => !!pw, check: async v => v === pw, set: async v => { pw = v; } }; await t('sudo whoami', /a terminal is required/, sh);
+  const replies = []; sh.term = { readLine: async o => { asks.push(o.prompt); return replies.shift() ?? null; } };
+  replies.push('no', 'leaf'); await t('sudo whoami', /Sorry, try again\.\nroot$/, sh); eq('asks twice', asks.length, 2); await t('sudo whoami', 'root', sh); eq('remembered', asks.length, 2);
+  await t('sudo -k', '', sh); replies.push('a', 'b', 'c'); await t('sudo whoami; echo $?', /3 incorrect password attempts\n1$/, sh); replies.push('leaf', 'fern', 'fern'); await t('passwd', /updated successfully/, sh); eq('password set', pw, 'fern'); replies.push('fern', 'x', 'y'); await t('passwd', /do not match/, sh); eq('password kept', pw, 'fern'); replies.push('fern');
+  await t('sudo ufw allow ssh >/dev/null; sudo ufw enable >/dev/null; sudo ufw status | tail -1', /22\/tcp +ALLOW IN +Anywhere/, sh); eq('firewall shared', [sys.fw.on, sys.fw.rules.length], [true, 1]); await t('sudo ufw delete 1; sudo ufw allow 99999', /Rule deleted\nERROR: Bad port/, sh); await t('sudo timedatectl set-timezone Asia/Tokyo; date +%Z', /\+0900|JST/, sh); await t('sudo timedatectl set-timezone Mars/Base', /Invalid time zone/, sh);
+}
 console.log(`${pass} passed, ${bad.length} failed`); bad.forEach(b => console.log('FAIL ' + b)); process.exit(bad.length ? 1 : 0);

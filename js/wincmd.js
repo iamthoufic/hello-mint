@@ -1,8 +1,8 @@
 // Windows mode: accepts Command Prompt and PowerShell commands, runs the Linux equivalent and names it.
-import { HOME } from './vfs.js';
+import { HOME, who } from './vfs.js';
 const q = s => /^[\w@%+=:,./~*?-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`;
-export const toWinPath = p => p === HOME || p.startsWith(HOME + '/') ? 'C:\\Users\\mint' + p.slice(HOME.length).replace(/\//g, '\\') : 'C:' + (p === '/' ? '\\' : p.replace(/\//g, '\\'));
-export const toLinuxPath = p => { let s = p.replace(/%userprofile%/gi, HOME).replace(/\$env:userprofile/gi, HOME).replace(/\\/g, '/'); s = s.replace(/^c:(\/users\/(mint|you))(?=\/|$)/i, HOME).replace(/^c:\/users(?=\/|$)/i, '/home').replace(/^c:\/?/i, '/'); return s; };
+export const toWinPath = p => p === HOME || p.startsWith(HOME + '/') ? 'C:\\Users\\' + who.user + p.slice(HOME.length).replace(/\//g, '\\') : 'C:' + (p === '/' ? '\\' : p.replace(/\//g, '\\'));
+export const toLinuxPath = p => { let s = p.replace(/%userprofile%/gi, HOME).replace(/\$env:userprofile/gi, HOME).replace(/\\/g, '/'); s = s.replace(/^c:\/users\/([^/]+)(?=\/|$)/i, (m, u) => [who.user, 'you'].includes(u.toLowerCase()) ? HOME : m).replace(/^c:\/users(?=\/|$)/i, '/home').replace(/^c:\/?/i, '/'); return s; };
 export function split(line) { return (line.match(/"[^"]*"|'[^']*'|[^\s"']+(?:"[^"]*")?/g) || []).map(x => x.replace(/["']/g, '')); }
 const A = {
   dir: (a, f) => `ls -${f.b ? '1' : 'l'}${f.a ? 'a' : ''}${f.s ? 'R' : ''} ${a}`, cd: a => a ? `cd ${a}` : 'pwd', cls: () => 'clear', copy: a => `cp ${a}`, xcopy: a => `cp -r ${a}`, robocopy: a => `cp -r ${a}`, move: a => `mv ${a}`, del: (a, f) => `rm ${f.s ? '-r ' : ''}${a}`, ren: a => `mv ${a}`, md: a => `mkdir -p ${a}`, rd: (a, f) => f.s ? `rm -r ${a}` : `rmdir ${a}`, type: a => `cat ${a}`, more: a => `less ${a}`,

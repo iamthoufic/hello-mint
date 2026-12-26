@@ -1,4 +1,5 @@
 // System state shared by every terminal and app: packages, processes, command registry.
+import { who } from './vfs.js';
 import { commands, builtinsDoc } from './commands.js';
 
 // kind: cli = adds a command, app = adds a menu entry. win = what it replaces.
@@ -30,18 +31,27 @@ export const catalog = {
 export class System {
   constructor(fs, storage = null) {
     this.fs = fs; this.storage = storage; this.catalog = catalog; this.hooks = {}; this.listeners = new Set();
-    let p = null; try { p = JSON.parse(storage?.getItem('sprig.pkgs')); } catch { /* use defaults */ }
-    this.pkgs = new Set(p?.i || []); this.updates = p?.u ?? ['firefox', 'linux-firmware', 'libreoffice-core', 'cinnamon', 'openssl']; this.aptFresh = false;
+    this.use(storage);
+  }
+  // Load the package and firewall state of a disk, or defaults for the live session.
+  use(storage) {
+    this.storage = storage; let p = null; try { p = JSON.parse(storage?.getItem('sprig.pkgs')); } catch { /* use defaults */ }
+    this.pkgs = new Set(p?.i || []); this.updates = p?.u ?? ['firefox', 'linux-firmware', 'libreoffice-core', 'cinnamon', 'openssl']; this.aptFresh = false; this.sudoAt = 0;
+    this.fw = { on: false, in: 'deny', out: 'allow', rules: [], ...p?.f }; this.driver = p?.d || 'open'; this.booted = Date.now();
     this.pid = 2500;
+    this.login();
+    this.locate = { nav: null };
+  }
+  // The processes a fresh session starts with.
+  login() {
     this.procs = [
       [1, 'root', 'systemd', 0.1, 13], [412, 'root', 'NetworkManager', 0.1, 19], [530, 'root', 'cupsd', 0, 9], [698, 'root', 'lightdm', 0, 8], [811, 'root', 'Xwayland', 1.4, 92],
-      [1204, 'mint', 'cinnamon-session', 0, 21], [1290, 'mint', 'cinnamon', 2.6, 284], [1311, 'mint', 'nemo-desktop', 0.2, 61], [1342, 'mint', 'pipewire', 0.3, 14], [1377, 'mint', 'mintUpdate', 0, 72], [1420, 'mint', 'blueman-applet', 0, 44],
+      [1204, who.user, 'cinnamon-session', 0, 21], [1290, who.user, 'cinnamon', 2.6, 284], [1311, who.user, 'nemo-desktop', 0.2, 61], [1342, who.user, 'pipewire', 0.3, 14], [1377, who.user, 'mintUpdate', 0, 72], [1420, who.user, 'blueman-applet', 0, 44],
     ].map(([pid, user, cmd, cpu, mem]) => ({ pid, user, cmd, cpu, mem }));
-    this.locate = { nav: null };
   }
   nextPid() { return ++this.pid; }
   onChange(f) { this.listeners.add(f); return () => this.listeners.delete(f); }
-  changed() { try { this.storage?.setItem('sprig.pkgs', JSON.stringify({ i: [...this.pkgs], u: this.updates })); } catch { /* storage blocked */ } for (const f of [...this.listeners]) f(); }
+  changed() { try { this.storage?.setItem('sprig.pkgs', JSON.stringify({ i: [...this.pkgs], u: this.updates, f: this.fw, d: this.driver })); } catch { /* storage blocked */ } for (const f of [...this.listeners]) f(); }
   owner(cmd) { return Object.keys(catalog).find(p => catalog[p].cmds?.includes(cmd)); }
   find(n) { if (!Object.hasOwn(commands, n)) return null; const o = this.owner(n); return o && !this.pkgs.has(o) ? null : commands[n]; }
   names() { return Object.keys(commands).filter(n => this.find(n)); }
@@ -51,7 +61,7 @@ export class System {
     if (w) return `${n}: command not found\n\x1b[2m'${n}' is a Windows command. On Linux, try: \x1b[0m\x1b[32m${w}\x1b[0m\n`;
     return `${n}: command not found\n`;
   }
-  spawn(cmd, extra = {}) { const p = { pid: this.nextPid(), user: 'mint', cmd, cpu: 0.4 + Math.random() * 2, mem: 30 + Math.round(Math.random() * 90), ...extra }; this.procs.push(p); return p; }
+  spawn(cmd, extra = {}) { const p = { pid: this.nextPid(), user: who.user, cmd, cpu: 0.4 + Math.random() * 2, mem: 30 + Math.round(Math.random() * 90), ...extra }; this.procs.push(p); return p; }
   reap(pid) { const i = this.procs.findIndex(p => p.pid === pid); if (i >= 0) this.procs.splice(i, 1); }
   kill(pid, user) { // returns an error string, or null
     const p = this.procs.find(x => x.pid === pid);
