@@ -4,6 +4,27 @@ A Linux Mint style desktop that runs in your browser, made for people moving fro
 
 **Try it:** https://hello-mint.vercel.app
 
+[![The Files app and a terminal side by side on the desktop](docs/screenshots/5-files-and-terminal.webp)](https://hello-mint.vercel.app)
+
+[Tour](#tour) · [What it does](#what-it-does) · [Run it locally](#run-it-locally) · [Deploy your own](#deploying-your-own-copy) · [Privacy](#privacy) · [License](#license)
+
+## Tour
+
+You go through the same steps as someone trying Mint from a USB stick.
+
+| 1. Boot menu | 2. Installer |
+| --- | --- |
+| ![GRUB boot menu with six entries and a countdown](docs/screenshots/1-boot-menu.webp) | ![Installer asking where to install Linux Mint](docs/screenshots/2-installer.webp) |
+| Choose **Start from the USB stick**, then press Enter in the menu. | Open **Install Linux Mint** on the desktop. Only your browser storage is changed. |
+| **3. Login screen** | **4. Desktop and menu** |
+| ![Login screen with a user picture and password box](docs/screenshots/3-login.webp) | ![Application menu open on the desktop](docs/screenshots/4-desktop-menu.webp) |
+| Log in with the practice password you made up. | Press the Super (Windows) key, or click the leaf at the bottom left. |
+| **5. Guide for Windows users** | **6. Windows mode** |
+| ![Guide listing Windows tools and their Mint names](docs/screenshots/6-guide.webp) | ![Terminal translating ipconfig to ip addr](docs/screenshots/7-windows-mode.webp) |
+| Open **Coming from Windows** to see where everything went. | Press Esc to leave full screen. The terminal now takes Windows commands and shows the Linux ones. |
+
+In a hurry? Choose **Skip to the desktop** on the first screen.
+
 ## What it does
 
 - **Full screen: Linux.** The terminal takes Linux commands and the desktop uses Linux shortcuts.
